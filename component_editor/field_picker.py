@@ -4,6 +4,7 @@ from __future__ import annotations
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+import field_defaults
 import starter_fields
 from .fields import _FIELD_FORMATS, make_field_placeholder
 
@@ -383,8 +384,8 @@ class FieldCreatorDialog:
         self.existing = existing
         self.window = tk.Toplevel(parent)
         self.window.title("Edit field" if existing else "New field")
-        self.window.geometry("700x650")
-        self.window.minsize(570, 480)
+        self.window.geometry("720x740")
+        self.window.minsize(600, 560)
         self.window.grab_set()
         self.window.lift()
         outer = ttk.Frame(self.window, padding=14)
@@ -482,8 +483,99 @@ class FieldCreatorDialog:
         self.placement_box.grid(row=5, column=1, sticky="w", pady=(5, 0))
         self.placement_box.bind("<<ComboboxSelected>>", self._update_conditional_preview)
 
+        self.starting_frame = ttk.LabelFrame(
+            outer, text="Starting value (optional)", padding=8
+        )
+        self.starting_frame.grid(
+            row=7, column=0, columnspan=2, sticky="ew", pady=(0, 6)
+        )
+        self.starting_frame.columnconfigure(1, weight=1)
+        ttk.Label(self.starting_frame, text="Starting value").grid(
+            row=0, column=0, sticky="w", padx=(0, 10)
+        )
+        self.starting_mode_values = {
+            "No calculated starting value": "none",
+            "Today's date": "today",
+            "Same as another field": "same_as",
+            "A date before or after another field": "date_offset",
+        }
+        self.starting_mode_labels = {
+            value: label for label, value in self.starting_mode_values.items()
+        }
+        self.starting_mode = tk.StringVar(
+            master=self.window, value="No calculated starting value"
+        )
+        self.starting_mode_box = ttk.Combobox(
+            self.starting_frame, textvariable=self.starting_mode, state="readonly",
+            values=list(self.starting_mode_values),
+        )
+        self.starting_mode_box.grid(row=0, column=1, sticky="ew")
+        self.starting_mode_box.bind(
+            "<<ComboboxSelected>>", lambda _event: self._update_starting_value_controls()
+        )
+
+        definitions = self.library.list_field_definitions()
+        current_key = str((existing or {}).get("name_key") or "").casefold()
+        self.same_source_fields = [
+            str(item["name"]) for item in definitions
+            if str(item.get("name_key") or "").casefold() != current_key
+        ]
+        self.date_source_fields = [
+            str(item["name"]) for item in definitions
+            if str(item.get("name_key") or "").casefold() != current_key
+            and item.get("default_format") in field_defaults.DATE_FORMATS
+        ]
+        self.same_source = tk.StringVar(master=self.window)
+        self.offset_source = tk.StringVar(master=self.window)
+        self.same_source_label = ttk.Label(
+            self.starting_frame, text="Copy from"
+        )
+        self.same_source_label.grid(row=1, column=0, sticky="w", pady=(5, 0))
+        self.same_source_box = ttk.Combobox(
+            self.starting_frame, textvariable=self.same_source, state="readonly",
+            values=self.same_source_fields,
+        )
+        self.same_source_box.grid(row=1, column=1, sticky="ew", pady=(5, 0))
+
+        self.offset_source_label = ttk.Label(
+            self.starting_frame, text="Date field"
+        )
+        self.offset_source_box = ttk.Combobox(
+            self.starting_frame, textvariable=self.offset_source, state="readonly",
+            values=self.date_source_fields,
+        )
+        self.offset_source_label.grid(row=2, column=0, sticky="w", pady=(5, 0))
+        self.offset_source_box.grid(row=2, column=1, sticky="ew", pady=(5, 0))
+
+        offset_controls = ttk.Frame(self.starting_frame)
+        offset_controls.grid(row=3, column=1, sticky="w", pady=(5, 0))
+        ttk.Label(offset_controls, text="By").pack(side="left", padx=(0, 5))
+        self.offset_amount = tk.StringVar(master=self.window, value="1")
+        ttk.Spinbox(
+            offset_controls, from_=1, to=9999, width=6,
+            textvariable=self.offset_amount,
+        ).pack(side="left")
+        self.offset_unit = tk.StringVar(master=self.window, value="days")
+        ttk.Combobox(
+            offset_controls, textvariable=self.offset_unit, state="readonly",
+            width=9, values=list(field_defaults.DATE_UNITS),
+        ).pack(side="left", padx=(5, 5))
+        self.offset_direction = tk.StringVar(master=self.window, value="after")
+        ttk.Combobox(
+            offset_controls, textvariable=self.offset_direction, state="readonly",
+            width=8, values=list(field_defaults.DATE_DIRECTIONS),
+        ).pack(side="left")
+        self.offset_hint = ttk.Label(
+            self.starting_frame,
+            text="A starting value is shown in the fill-in form, where it can be edited.",
+            foreground="#555555", wraplength=620,
+        )
+        self.offset_hint.grid(row=4, column=0, columnspan=2, sticky="w", pady=(5, 0))
+        self.offset_controls = offset_controls
+        self._update_starting_value_controls()
+
         footer = ttk.Frame(outer)
-        footer.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        footer.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         ttk.Button(footer, text="Cancel", command=self.window.destroy).pack(side="right")
         ttk.Button(footer, text="Choice wording…", command=self.open_choice_wording).pack(side="left")
         ttk.Button(footer, text="Save field", command=self.save).pack(side="right", padx=6)
@@ -492,6 +584,7 @@ class FieldCreatorDialog:
         if existing:
             self._load_existing(existing)
         self._update_kind()
+        self._update_starting_value_controls()
         self.name_entry = None
 
     def _load_existing(self, definition):
@@ -509,6 +602,57 @@ class FieldCreatorDialog:
         if len(options) == 2:
             self.singular.set(options[0])
             self.plural.set(options[1])
+        rule = definition.get("starting_value_rule") or {}
+        if rule.get("kind") == "today":
+            self.starting_mode.set("Today's date")
+        elif rule.get("kind") == "same_as":
+            self.starting_mode.set("Same as another field")
+            source = str(rule.get("source_field") or "")
+            if source and source not in self.same_source_fields:
+                self.same_source_fields.append(source)
+                self.same_source_box.configure(values=self.same_source_fields)
+            self.same_source.set(source)
+        elif rule.get("kind") == "date_offset":
+            self.starting_mode.set("A date before or after another field")
+            source = str(rule.get("source_field") or "")
+            if source and source not in self.date_source_fields:
+                self.date_source_fields.append(source)
+                self.offset_source_box.configure(values=self.date_source_fields)
+            self.offset_source.set(source)
+            self.offset_amount.set(str(rule.get("amount", 1)))
+            self.offset_unit.set(str(rule.get("unit", "days")))
+            self.offset_direction.set(str(rule.get("direction", "after")))
+
+    def _update_starting_value_controls(self):
+        mode = self.starting_mode_values.get(self.starting_mode.get(), "none")
+        for widget in (
+            self.same_source_label, self.same_source_box,
+            self.offset_source_label, self.offset_source_box, self.offset_controls,
+        ):
+            widget.grid_remove()
+        if mode == "same_as":
+            self.same_source_label.grid(row=1, column=0, sticky="w", pady=(5, 0))
+            self.same_source_box.grid(row=1, column=1, sticky="ew", pady=(5, 0))
+        elif mode == "date_offset":
+            self.offset_source_label.grid(row=2, column=0, sticky="w", pady=(5, 0))
+            self.offset_source_box.grid(row=2, column=1, sticky="ew", pady=(5, 0))
+            self.offset_controls.grid(row=3, column=1, sticky="w", pady=(5, 0))
+
+    def _selected_starting_value_rule(self):
+        mode = self.starting_mode_values.get(self.starting_mode.get(), "none")
+        if mode == "today":
+            return {"kind": "today"}
+        if mode == "same_as":
+            return {"kind": "same_as", "source_field": self.same_source.get()}
+        if mode == "date_offset":
+            return {
+                "kind": "date_offset",
+                "source_field": self.offset_source.get(),
+                "amount": self.offset_amount.get(),
+                "unit": self.offset_unit.get(),
+                "direction": self.offset_direction.get(),
+            }
+        return None
 
     def _update_kind(self):
         kind = self.kind.get()
@@ -602,6 +746,7 @@ class FieldCreatorDialog:
                 self.singular.get(), self.plural.get(),
                 self.profile_column_values.get(self.profile_column.get()),
             )
+            definition["starting_value_rule"] = self._selected_starting_value_rule()
             if self.existing:
                 definition_id = self.library.edit_field_definition(
                     self.existing["id"], **definition
