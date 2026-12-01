@@ -301,4 +301,4 @@ def calculate_starting_value(
             return None, f"The date in {source_name} could not be read."
         return format_date_like(source_value, result_date), ""
 
-    return evaluate(field_name, target_rule, {target_key})
+    return evaluate(field_name, target_rule, set())
