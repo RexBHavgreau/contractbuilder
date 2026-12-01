@@ -113,7 +113,7 @@ def _add_offset(source: date, amount: int, unit: str, direction: str) -> date:
     return _month_add(source, signed * 12)
 
 
-def _parse_date(value) -> date:
+def _parse_date(value, today: date | None = None) -> date:
     """Read common US, ISO, month-name and formal Word date spellings."""
     if isinstance(value, datetime):
         return value.date()
@@ -122,6 +122,8 @@ def _parse_date(value) -> date:
     source = str(value or "").strip()
     if not source:
         raise ValueError("The source date is blank.")
+    if source.casefold() == "today":
+        return today or date.today()
 
     source = re.sub(r"\s+0?0:00(:00)?$", "", source)
     source = re.sub(r"(\d)(st|nd|rd|th)\b", r"\1", source, flags=re.I)
@@ -136,6 +138,10 @@ def _parse_date(value) -> date:
         month, day, year = map(int, us.groups())
         if year < 100:
             year += 2000
+        # Prefer US month/day order, but recognize an unambiguous day-first
+        # date such as 31/01/2025 when the first number cannot be a month.
+        if month > 12 and day <= 12 and month <= 31:
+            return date(year, day, month)
         return date(year, month, day)
 
     parts = re.findall(r"[a-z]+|\d+", source.casefold())
@@ -185,13 +191,18 @@ def format_date_like(source: str, value: date) -> str:
         )
     us = re.fullmatch(r"(\d{1,2})([-/.])(\d{1,2})\2(\d{2}|\d{4})", source)
     if us:
-        month_width, separator, day_width, year_width = (
+        first_width, separator, second_width, year_width = (
             len(us.group(1)), us.group(2), len(us.group(3)), len(us.group(4))
         )
         year = value.year % 100 if year_width == 2 else value.year
+        if int(us.group(1)) > 12 and int(us.group(2)) <= 12:
+            return (
+                f"{value.day:0{first_width}d}{separator}"
+                f"{value.month:0{second_width}d}{separator}{year:0{year_width}d}"
+            )
         return (
-            f"{value.month:0{month_width}d}{separator}"
-            f"{value.day:0{day_width}d}{separator}{year:0{year_width}d}"
+            f"{value.month:0{first_width}d}{separator}"
+            f"{value.day:0{second_width}d}{separator}{year:0{year_width}d}"
         )
 
     formal = re.fullmatch(
@@ -293,7 +304,7 @@ def calculate_starting_value(
         if kind == "same_as":
             return source_value, ""
         try:
-            source_date = _parse_date(source_value)
+            source_date = _parse_date(source_value, today=current_day)
             result_date = _add_offset(
                 source_date, rule_data["amount"], rule_data["unit"], rule_data["direction"]
             )
