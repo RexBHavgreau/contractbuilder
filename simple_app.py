@@ -257,6 +257,17 @@ class WordTemplateFiller(StartScreenMixin, UpdateDialogsMixin, HelpWindowsMixin)
         self._updating_starting_values = True
         try:
             rules = self._field_starting_value_rules()
+            # A user-edited source, including one deliberately cleared, must
+            # take precedence over its saved rule for dependent fields too.
+            manual_fields = {
+                field_defaults.normalize_field_name(control.field.name)
+                for control in self.inputs if control.manually_edited
+            }
+            if manual_fields:
+                rules = {
+                    name: rule for name, rule in rules.items()
+                    if field_defaults.normalize_field_name(name) not in manual_fields
+                }
             # A source may appear later in the form than its dependent field.
             # Repeat until every dependent value reflects the latest source.
             for _pass in range(len(self.inputs) + 1):
