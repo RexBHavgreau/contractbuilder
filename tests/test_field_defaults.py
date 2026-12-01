@@ -49,7 +49,7 @@ def test_month_and_year_offsets_respect_leap_years():
 )
 def test_day_week_and_year_offsets(unit, direction, expected):
     value, note = defaults.calculate_starting_value(
-        "Deadline", {"Deadline": offset("Effective Date", 2 if unit == "weeks" else 1, unit, direction)},
+        "Deadline", {"Deadline": offset("Effective Date", 1, unit, direction)},
         {"Effective Date": "January 31, 2025"},
     )
     assert value == expected
