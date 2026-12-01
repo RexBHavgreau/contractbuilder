@@ -402,3 +402,48 @@ def test_conditional_warnings_and_preview_as_selector_in_both_windows(tmp_path):
             editor.window.destroy()
         root.destroy()
 
+
+
+
+def test_calculated_field_input_is_visible_editable_and_has_recalculate():
+    root = tk.Tk()
+    try:
+        form = ttk.Frame(root)
+        form.pack(fill="both", expand=True)
+        field = core.Field("Signing Deadline")
+        field.formats.append("date")
+        recalculated = []
+        control = FieldInput(
+            form,
+            field,
+            0,
+            starting_value_rule={
+                "kind": "date_offset",
+                "source_field": "Effective Date",
+                "amount": 1,
+                "unit": "months",
+                "direction": "after",
+            },
+            on_recalculate=lambda: recalculated.append(True),
+        )
+        root.update()
+
+        assert control.control.winfo_manager() == "grid"
+        assert control.recalculate_button.winfo_manager() == "grid"
+        assert control.default_note.winfo_manager() == "grid"
+
+        control.set_calculated("February 28, 2025")
+        root.update()
+        assert control.get() == "February 28, 2025"
+        assert control.manually_edited is False
+
+        control.control.delete(0, "end")
+        control.control.insert(0, "March 15, 2025")
+        root.update()
+        assert control.get() == "March 15, 2025"
+        assert control.manually_edited is True
+
+        control.recalculate_button.invoke()
+        assert recalculated == [True]
+    finally:
+        root.destroy()
