@@ -448,3 +448,42 @@ def test_calculated_field_input_is_visible_editable_and_has_recalculate():
         assert recalculated == [True]
     finally:
         root.destroy()
+
+
+
+def test_yes_no_field_can_copy_and_recalculate_another_field_value():
+    root = tk.Tk()
+    try:
+        form = ttk.Frame(root)
+        form.pack(fill="both", expand=True)
+        field = core.Field("Include Attachment")
+        recalculated = []
+        control = FieldInput(
+            form,
+            field,
+            0,
+            starting_value_rule={
+                "kind": "same_as",
+                "source_field": "Include Schedule",
+            },
+            on_recalculate=lambda: recalculated.append(True),
+        )
+        root.update()
+
+        assert control.control.winfo_manager() == "grid"
+        assert control.default_note_label.winfo_manager() == "grid"
+        assert control.recalculate_button.winfo_manager() == "grid"
+
+        control.set_calculated("True")
+        assert control.get() is True
+        assert control.manually_edited is False
+
+        control.variable.set(False)
+        root.update()
+        assert control.get() is False
+        assert control.manually_edited is True
+
+        control.recalculate_button.invoke()
+        assert recalculated == [True]
+    finally:
+        root.destroy()
