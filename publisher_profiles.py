@@ -20,7 +20,7 @@ from typing import Callable, Iterator, Mapping, Sequence
 
 # The existing publisher_profiles.sqlite3 layout is schema version 1.
 # Later component-library changes add one migration per new version.
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 _MIGRATIONS: dict[int, Callable[[sqlite3.Connection], None]] = {}
 
 PROFILE_FIELDS = (
@@ -826,6 +826,29 @@ def _migrate_publisher_details_and_parties(connection: sqlite3.Connection) -> No
 _MIGRATIONS[7] = _migrate_publisher_details_and_parties
 
 
+def _migrate_field_starting_value_rules(connection: sqlite3.Connection) -> None:
+    """Give reusable field definitions one editable, structured starting rule."""
+    connection.execute(
+        "ALTER TABLE field_definitions "
+        "ADD COLUMN starting_value_rule TEXT NOT NULL DEFAULT ''"
+    )
+
+
+_MIGRATIONS[8] = _migrate_field_starting_value_rules
+
+
+def _verify_field_starting_value_rule_schema(connection: sqlite3.Connection) -> None:
+    columns = {
+        row[1] for row in connection.execute(
+            "PRAGMA table_info(field_definitions)"
+        ).fetchall()
+    }
+    if "starting_value_rule" not in columns:
+        raise sqlite3.DatabaseError(
+            "The field definitions table is missing the starting_value_rule column."
+        )
+
+
 def _verify_details_and_parties_schema(connection: sqlite3.Connection) -> None:
     required = {
         "publisher_details": {"publisher_id", "detail_key", "detail_name", "value"},
@@ -880,6 +903,8 @@ def _verify_database(
         _verify_paragraph_style_schema(connection)
     if expected_version is not None and expected_version >= 7:
         _verify_details_and_parties_schema(connection)
+    if expected_version is not None and expected_version >= 8:
+        _verify_field_starting_value_rule_schema(connection)
     integrity = connection.execute("PRAGMA integrity_check").fetchall()
     if integrity != [("ok",)]:
         raise sqlite3.DatabaseError(
@@ -1299,6 +1324,31 @@ class PublisherProfileStore:
                 "WHERE status = 'active' AND trim(description) != ''"
             ).fetchall()
         return {_normalize_field_name(row["name"]): row["description"].strip() for row in rows}
+
+    def field_starting_value_rules(self) -> dict[str, dict]:
+        """{normalized field name: starting-value rule} for active definitions."""
+        import field_defaults
+
+        with self._connection() as connection:
+            if not _table_exists(connection, "field_definitions"):
+                return {}
+            columns = {
+                row[1] for row in connection.execute(
+                    "PRAGMA table_info(field_definitions)"
+                ).fetchall()
+            }
+            if "starting_value_rule" not in columns:
+                return {}
+            rows = connection.execute(
+                "SELECT name, starting_value_rule FROM field_definitions "
+                "WHERE status = 'active' AND trim(starting_value_rule) != ''"
+            ).fetchall()
+        result = {}
+        for row in rows:
+            rule = field_defaults.decode_rule(row["starting_value_rule"])
+            if rule:
+                result[_normalize_field_name(row["name"])] = rule
+        return result
 
     def save_profile(
         self, profile: Mapping[str, object], profile_id: int | None = None
