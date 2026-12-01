@@ -96,7 +96,7 @@ def test_a_piece_uses_a_heading_even_when_ordinary_text_precedes_it():
         block("paragraph", "Body."),
     )
 
-    pieces = import_split.split_by_heading(blocks, 1)
+    pieces = import_split.split_by_heading(blocks, 2)
 
     assert pieces[0].name == "Intro."
     assert pieces[1].name == "Heading with emphasis"
