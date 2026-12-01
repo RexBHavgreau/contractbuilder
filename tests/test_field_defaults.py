@@ -164,7 +164,10 @@ def test_fill_in_form_recalculates_until_the_target_is_manually_edited():
     rules = {
         "signing deadline": offset(
             "Effective Date", amount=1, unit="months", direction="after"
-        )
+        ),
+        "review date": offset(
+            "Signing Deadline", amount=1, unit="days", direction="after"
+        ),
     }
 
     class Control:
@@ -186,8 +189,9 @@ def test_fill_in_form_recalculates_until_the_target_is_manually_edited():
 
     source = Control("Effective Date")
     target = Control("Signing Deadline", rule=rules["signing deadline"])
+    dependent = Control("Review Date", rule=rules["review date"])
     form = object.__new__(WordTemplateFiller)
-    form.inputs = [source, target]
+    form.inputs = [source, target, dependent]
     form.publisher_store = SimpleNamespace(
         field_starting_value_rules=lambda: rules
     )
@@ -202,6 +206,7 @@ def test_fill_in_form_recalculates_until_the_target_is_manually_edited():
     source.value = "January 31, 2025"
     form._refresh_starting_values()
     assert target.get() == "February 28, 2025"
+    assert dependent.get() == "March 1, 2025"
 
     # Once the user edits the result, later source edits leave it untouched.
     target.value = "March 15, 2025"
@@ -209,10 +214,20 @@ def test_fill_in_form_recalculates_until_the_target_is_manually_edited():
     source.value = "February 1, 2025"
     form._refresh_starting_values()
     assert target.get() == "March 15, 2025"
+    assert dependent.get() == "March 16, 2025"
 
-    # The Recalculate action clears that override and applies the latest source.
+    # Even a deliberate manual blank must not be silently refilled by a
+    # downstream rule that depends on this field.
+    target.value = ""
+    form._refresh_starting_values()
+    assert target.get() == ""
+    assert dependent.get() == ""
+    assert dependent.note == "Enter Signing Deadline first."
+
+    # The Recalculate action clears that override and applies both rules.
     form._recalculate_starting_value("Signing Deadline")
     assert target.get() == "March 1, 2025"
+    assert dependent.get() == "March 2, 2025"
     assert target.manually_edited is False
 
 
