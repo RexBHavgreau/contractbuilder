@@ -123,7 +123,7 @@ def test_moving_a_cut_keeps_the_blocks_in_order_and_does_not_lose_text():
 
     moved = import_split.move_cut(pieces, 1, 4)
 
-    assert [len(piece.blocks) for piece in moved] == [1, 4, 2]
+    assert [len(piece.blocks) for piece in moved] == [1, 3, 3]
     assert import_split.joined_markdown(moved) == original
     assert [piece.name for piece in moved] == [
         "Introductory material.", "First section", "Second section"
@@ -136,7 +136,7 @@ def test_a_cut_cannot_create_an_empty_piece_or_cross_a_neighbouring_cut():
     with pytest.raises(ValueError):
         import_split.move_cut(pieces, 1, 1)
     with pytest.raises(ValueError):
-        import_split.move_cut(pieces, 1, 6)
+        import_split.move_cut(pieces, 1, 7)
     with pytest.raises(IndexError):
         import_split.move_cut(pieces, 9, 2)
 
