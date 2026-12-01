@@ -545,3 +545,67 @@ def test_picker_fields_combine_publisher_custom_and_historical_library_fields(tm
         field["group"] == "Publisher" and "contract type" in field["name"].casefold()
         for field in fields
     )
+
+
+def test_field_starting_value_rules_round_trip_and_update(tmp_path):
+    from publisher_profiles import PublisherProfileStore
+
+    database = tmp_path / "publisher_profiles.sqlite3"
+    library = ComponentLibrary(database)
+    store = PublisherProfileStore(database)
+    library.add_field_definition("Effective Date", default_format="date")
+    rule = {
+        "kind": "date_offset",
+        "source_field": "Effective Date",
+        "amount": 30,
+        "unit": "days",
+        "direction": "after",
+    }
+    field_id = library.add_field_definition(
+        "Signing Deadline",
+        default_format="date-formal",
+        starting_value_rule=rule,
+    )
+
+    saved = library.get_field_definition(field_id)
+    assert saved["starting_value_rule"] == rule
+    assert store.field_starting_value_rules() == {"signing deadline": rule}
+
+    updated_rule = {
+        "kind": "same_as",
+        "source_field": "Effective Date",
+    }
+    updated = library.edit_field_definition(
+        field_id,
+        "Signing Deadline",
+        default_format="date-formal",
+        starting_value_rule=updated_rule,
+    )
+    assert updated["starting_value_rule"] == updated_rule
+    assert store.field_starting_value_rules() == {
+        "signing deadline": updated_rule
+    }
+
+    today_id = library.add_field_definition(
+        "Execution Date",
+        default_format="date",
+        starting_value_rule={"kind": "today"},
+    )
+    assert library.get_field_definition(today_id)["starting_value_rule"] == {
+        "kind": "today"
+    }
+
+
+def test_starting_value_rules_reject_self_references_and_non_date_targets(tmp_path):
+    library = ComponentLibrary(tmp_path / "publisher_profiles.sqlite3")
+    with pytest.raises(ValueError, match="cannot use itself"):
+        library.add_field_definition(
+            "Signing Date",
+            default_format="date",
+            starting_value_rule={"kind": "same_as", "source_field": "Signing Date"},
+        )
+    with pytest.raises(ValueError, match="only be starting values for date fields"):
+        library.add_field_definition(
+            "Recipient Name",
+            starting_value_rule={"kind": "today"},
+        )

@@ -12,6 +12,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 import core
+import field_defaults
 from assembly_document_window import AssemblyDocumentWindow
 from help_windows import HelpWindowsMixin
 from publisher_dialog import PublisherProfileDialog
@@ -204,15 +205,22 @@ class WordTemplateFiller(StartScreenMixin, UpdateDialogsMixin, HelpWindowsMixin)
             row = 0
             self.publisher_panel.analyze([field.name for field in fields])
             help_map = self._field_help_map()
+            starting_rules = self._field_starting_value_rules()
             for field in fields:
                 control = FieldInput(
                     self.scroll.inner, field, row,
                     on_fill_from_publisher=self.publisher_panel.callback_for(field.name),
                     help_text=field_help_for(help_map, field.name),
+                    starting_value_rule=starting_rules.get(
+                        field_defaults.normalize_field_name(field.name)
+                    ),
+                    on_recalculate=lambda name=field.name: self._recalculate_starting_value(name),
                 )
+                control.set_on_value_changed(lambda _name: self._refresh_starting_values())
                 self.inputs.append(control)
                 row += control.rows_used
             self.create_button.config(state="normal")
+            self._refresh_starting_values()
 
         if template.warnings:
             self.status.config(
@@ -232,6 +240,66 @@ class WordTemplateFiller(StartScreenMixin, UpdateDialogsMixin, HelpWindowsMixin)
             return self.publisher_store.field_help_map()
         except sqlite3.Error:
             return {}
+
+    def _field_starting_value_rules(self):
+        """Saved starting-value rules by normalized field name."""
+        if self.publisher_store is None:
+            return {}
+        try:
+            return self.publisher_store.field_starting_value_rules()
+        except (sqlite3.Error, ValueError):
+            return {}
+
+    def _refresh_starting_values(self):
+        """Refresh every unedited calculated field after a source value changes."""
+        if getattr(self, "_updating_starting_values", False) or not self.inputs:
+            return
+        self._updating_starting_values = True
+        try:
+            rules = self._field_starting_value_rules()
+            # A user-edited source, including one deliberately cleared, must
+            # take precedence over its saved rule for dependent fields too.
+            manual_fields = {
+                field_defaults.normalize_field_name(control.field.name)
+                for control in self.inputs if control.manually_edited
+            }
+            if manual_fields:
+                rules = {
+                    name: rule for name, rule in rules.items()
+                    if field_defaults.normalize_field_name(name) not in manual_fields
+                }
+            # A source may appear later in the form than its dependent field.
+            # Repeat until every dependent value reflects the latest source.
+            for _pass in range(len(self.inputs) + 1):
+                changed = False
+                values = self.collect_values()
+                for control in self.inputs:
+                    if not control.starting_value_rule:
+                        continue
+                    if control.manually_edited:
+                        control.show_starting_note("")
+                        continue
+                    value, note = field_defaults.calculate_starting_value(
+                        control.field.name, rules, values
+                    )
+                    control.show_starting_note(note)
+                    desired = value if value is not None else ""
+                    if str(control.get()) != desired:
+                        control.set_calculated(desired)
+                        values = self.collect_values()
+                        changed = True
+                if not changed:
+                    break
+        finally:
+            self._updating_starting_values = False
+
+    def _recalculate_starting_value(self, field_name):
+        key = field_defaults.normalize_field_name(field_name)
+        for control in self.inputs:
+            if field_defaults.normalize_field_name(control.field.name) == key:
+                control.manually_edited = False
+                break
+        self._refresh_starting_values()
 
     def refresh_publisher_profiles(self):
         self.publisher_panel.refresh_profiles()
@@ -374,6 +442,7 @@ class WordTemplateFiller(StartScreenMixin, UpdateDialogsMixin, HelpWindowsMixin)
     def clear_fields(self):
         for control in self.inputs:
             control.clear()
+        self._refresh_starting_values()
         self.status.config(text="All fields cleared.", foreground="#555555")
 
     def create_document(self):
