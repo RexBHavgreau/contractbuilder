@@ -430,7 +430,7 @@ def test_calculated_field_input_is_visible_editable_and_has_recalculate():
 
         assert control.control.winfo_manager() == "grid"
         assert control.recalculate_button.winfo_manager() == "grid"
-        assert control.default_note.winfo_manager() == "grid"
+        assert control.default_note_label.winfo_manager() == "grid"
 
         control.set_calculated("February 28, 2025")
         root.update()
