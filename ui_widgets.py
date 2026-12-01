@@ -94,6 +94,7 @@ class FieldInput:
             )
         self.list_hint = None
         self.default_note = None
+        self.default_note_label = None
         self.recalculate_button = None
 
         if field.kind == "yesno":
@@ -150,10 +151,13 @@ class FieldInput:
 
         if self.starting_value_rule:
             self.default_note = tk.StringVar(master=parent, value="")
-            ttk.Label(
+            self.default_note_label = ttk.Label(
                 parent, textvariable=self.default_note, foreground="#555555",
                 wraplength=460, justify="left",
-            ).grid(row=row + base_rows + help_rows, column=1, sticky="w", pady=(2, 0))
+            )
+            self.default_note_label.grid(
+                row=row + base_rows + help_rows, column=1, sticky="w", pady=(2, 0)
+            )
             if on_recalculate is not None:
                 self.recalculate_button = ttk.Button(
                     parent, text="Recalculate", command=on_recalculate
