@@ -251,3 +251,55 @@ def test_typed_today_source_uses_the_evaluation_date():
     )
     assert value == "December 2, 2026"
     assert note == ""
+
+
+
+def test_assembly_fill_in_form_recalculates_and_respects_manual_edits():
+    from types import SimpleNamespace
+
+    from assembly_document_window import AssemblyDocumentWindow
+
+    rule = offset("Effective Date", amount=1, unit="months", direction="after")
+
+    class Control:
+        def __init__(self, name, value="", starting_rule=None):
+            self.field = SimpleNamespace(name=name)
+            self.value = value
+            self.starting_value_rule = starting_rule
+            self.manually_edited = False
+            self.note = ""
+
+        def get(self):
+            return self.value
+
+        def set_calculated(self, value):
+            self.value = value
+
+        def show_starting_note(self, note):
+            self.note = note
+
+    source = Control("Effective Date")
+    target = Control("Signing Deadline", starting_rule=rule)
+    form = object.__new__(AssemblyDocumentWindow)
+    form.inputs = [source, target]
+    form.app = SimpleNamespace(
+        publisher_store=SimpleNamespace(
+            field_starting_value_rules=lambda: {"signing deadline": rule}
+        )
+    )
+    form.collect_values = lambda: {
+        control.field.name: control.get() for control in form.inputs
+    }
+
+    source.value = "01/31/2025"
+    form._refresh_starting_values()
+    assert target.get() == "02/28/2025"
+
+    target.value = "03/15/2025"
+    target.manually_edited = True
+    source.value = "02/01/2025"
+    form._refresh_starting_values()
+    assert target.get() == "03/15/2025"
+
+    form._recalculate_starting_value("Signing Deadline")
+    assert target.get() == "03/01/2025"
