@@ -39,7 +39,7 @@ def test_month_and_year_offsets_respect_leap_years():
 @pytest.mark.parametrize(
     "unit,direction,expected",
     [
-        ("days", "after", "February 2, 2025"),
+        ("days", "after", "February 1, 2025"),
         ("days", "before", "January 30, 2025"),
         ("weeks", "after", "February 7, 2025"),
         ("weeks", "before", "January 24, 2025"),
