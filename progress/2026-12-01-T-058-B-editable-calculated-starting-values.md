@@ -19,4 +19,5 @@ size: release 18,428,429 bytes; component-enabled 18,435,108 bytes; headroom 13,
   6 passed. Windows x64 build and 30 MiB size gate passed; the component-enabled
   executable was 18,435,108 bytes with 12.42 MiB of headroom. The separate
   interactive Windows check is recorded in UT-003 and remains for a person
-  to perform.
+  to perform. The reciprocal task links were refreshed after T-058-B moved
+  to done; the task-link checker now includes the open T-064-D entry.
