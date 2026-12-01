@@ -195,7 +195,7 @@ def format_date_like(source: str, value: date) -> str:
             len(us.group(1)), us.group(2), len(us.group(3)), len(us.group(4))
         )
         year = value.year % 100 if year_width == 2 else value.year
-        if int(us.group(1)) > 12 and int(us.group(2)) <= 12:
+        if int(us.group(1)) > 12 and int(us.group(3)) <= 12:
             return (
                 f"{value.day:0{first_width}d}{separator}"
                 f"{value.month:0{second_width}d}{separator}{year:0{year_width}d}"
