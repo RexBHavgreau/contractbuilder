@@ -214,3 +214,25 @@ def test_fill_in_form_recalculates_until_the_target_is_manually_edited():
     form._recalculate_starting_value("Signing Deadline")
     assert target.get() == "March 1, 2025"
     assert target.manually_edited is False
+
+
+
+def test_unambiguous_day_first_numeric_date_keeps_its_order():
+    value, note = defaults.calculate_starting_value(
+        "Deadline",
+        {"Deadline": offset("Effective Date", 1, "days", "after")},
+        {"Effective Date": "31/01/2025"},
+    )
+    assert value == "01/02/2025"
+    assert note == ""
+
+
+def test_typed_today_source_uses_the_evaluation_date():
+    value, note = defaults.calculate_starting_value(
+        "Deadline",
+        {"Deadline": offset("Effective Date", 1, "days", "after")},
+        {"Effective Date": "today"},
+        today=date(2026, 12, 1),
+    )
+    assert value == "December 2, 2026"
+    assert note == ""
