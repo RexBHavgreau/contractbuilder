@@ -72,7 +72,7 @@ class FieldInput:
         self.text = None
         self.control = None
         self.is_list = "list" in getattr(field, "formats", ())
-        self.starting_value_rule = starting_value_rule if field.kind != "yesno" else None
+        self.starting_value_rule = starting_value_rule
         self.manually_edited = False
         self._setting = False
         self._on_value_changed = None
@@ -107,6 +107,23 @@ class FieldInput:
                 ttk.Button(
                     parent, text="From publisher", command=on_fill_from_publisher
                 ).grid(row=row, column=2, sticky="e", padx=(8, 0), pady=5)
+            if self.starting_value_rule:
+                self.default_note = tk.StringVar(master=parent, value="")
+                self.default_note_label = ttk.Label(
+                    parent, textvariable=self.default_note, foreground="#555555",
+                    wraplength=460, justify="left",
+                )
+                self.default_note_label.grid(
+                    row=row + base_rows + help_rows, column=0, columnspan=2,
+                    sticky="w", padx=(22, 0), pady=(2, 0),
+                )
+                if on_recalculate is not None:
+                    self.recalculate_button = ttk.Button(
+                        parent, text="Recalculate", command=on_recalculate
+                    )
+                    self.recalculate_button.grid(
+                        row=row, column=3, sticky="e", padx=(6, 0), pady=5
+                    )
             self._attach_value_listener()
             return
 
