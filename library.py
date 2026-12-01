@@ -146,6 +146,14 @@ def _field_definition_values(
     if detail:
         detail = core.tidy_name(detail)
     rule = field_defaults.normalize_rule(starting_value_rule, target_field=clean_name)
+    if (
+        rule
+        and rule["kind"] in {"today", "date_offset"}
+        and normalized_format not in field_defaults.DATE_FORMATS
+    ):
+        raise ValueError(
+            "Today's date and date offsets can only be starting values for date fields."
+        )
 
     return {
         "name": clean_name,
