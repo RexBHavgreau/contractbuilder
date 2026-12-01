@@ -15,6 +15,7 @@ import sqlite3
 from typing import Iterator, Mapping, Sequence
 
 import core
+import field_defaults
 import paragraph_styles
 from publisher_profiles import (
     PROFILE_FIELDS,
@@ -110,6 +111,7 @@ def _field_definition_values(
     allowed_values: Sequence[str] | None = None,
     publisher_profile_column: object = None,
     publisher_detail_name: object = None,
+    starting_value_rule: object = None,
 ) -> dict:
     clean_name, name_key = _field_name(name)
     format_key = re.sub(
@@ -143,6 +145,7 @@ def _field_definition_values(
         raise ValueError("Choose a known publisher-profile field.")
     if detail:
         detail = core.tidy_name(detail)
+    rule = field_defaults.normalize_rule(starting_value_rule, target_field=clean_name)
 
     return {
         "name": clean_name,
@@ -154,12 +157,16 @@ def _field_definition_values(
         "allowed_values": json.dumps(choices, ensure_ascii=False),
         "publisher_profile_column": column,
         "publisher_detail_name": detail,
+        "starting_value_rule": field_defaults.encode_rule(rule),
     }
 
 
 def _field_definition_from_row(row: sqlite3.Row | dict) -> dict:
     definition = dict(row)
     definition["group"] = definition.pop("field_group", "")
+    definition["starting_value_rule"] = field_defaults.decode_rule(
+        definition.get("starting_value_rule")
+    )
     for column in ("default_options", "allowed_values"):
         try:
             values = json.loads(definition.get(column) or "[]")
@@ -554,6 +561,7 @@ class ComponentLibrary:
                         "allowed_values": [],
                         "publisher_profile_column": None,
                         "publisher_detail_name": None,
+                        "starting_value_rule": None,
                         "source": "component_version",
                     },
                 )
@@ -594,16 +602,18 @@ class ComponentLibrary:
         allowed_values: Sequence[str] | None = None,
         publisher_profile_column: str | None = None,
         publisher_detail_name: str | None = None,
+        starting_value_rule: object = None,
     ) -> int:
         """Create a reusable field definition and return its database ID."""
         values = _field_definition_values(
             name, description, group, default_format, default_options,
             allowed_values, publisher_profile_column, publisher_detail_name,
+            starting_value_rule,
         )
         columns = (
             "name", "name_key", "description", "field_group", "default_format",
             "default_options", "allowed_values", "publisher_profile_column",
-            "publisher_detail_name",
+            "publisher_detail_name", "starting_value_rule",
         )
         try:
             with self._connection() as connection:
@@ -639,22 +649,25 @@ class ComponentLibrary:
         allowed_values: Sequence[str] | None = None,
         publisher_profile_column: str | None = None,
         publisher_detail_name: str | None = None,
+        starting_value_rule: object = None,
     ) -> dict:
         """Update a definition without renaming a field already used in wording."""
         values = _field_definition_values(
             name, description, group, default_format, default_options,
             allowed_values, publisher_profile_column, publisher_detail_name,
+            starting_value_rule,
         )
         assignments = (
             "name = ?, name_key = ?, description = ?, field_group = ?, "
             "default_format = ?, default_options = ?, allowed_values = ?, "
-            "publisher_profile_column = ?, publisher_detail_name = ?"
+            "publisher_profile_column = ?, publisher_detail_name = ?, "
+            "starting_value_rule = ?"
         )
         parameters = tuple(
             values[column] for column in (
                 "name", "name_key", "description", "field_group", "default_format",
                 "default_options", "allowed_values", "publisher_profile_column",
-                "publisher_detail_name",
+                "publisher_detail_name", "starting_value_rule",
             )
         )
         try:
