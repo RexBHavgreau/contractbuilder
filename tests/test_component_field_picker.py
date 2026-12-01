@@ -199,3 +199,75 @@ def test_field_creator_has_a_help_text_box_and_keeps_its_saved_help(tmp_path):
         assert stored["name"] == "Signing Date"
     finally:
         root.destroy()
+
+
+
+def test_field_creator_saves_and_reloads_a_date_offset_rule(tmp_path):
+    from component_editor.field_picker import FieldCreatorDialog
+
+    library = ComponentLibrary(tmp_path / "library.sqlite3")
+    library.add_field_definition("Effective Date", default_format="date")
+    root = _window_or_skip()
+    try:
+        saved = []
+        dialog = FieldCreatorDialog(root, library, on_saved=lambda definition, *_: saved.append(definition))
+        dialog.name.set("Signing Deadline")
+        dialog.kind.set("Date")
+        dialog.starting_mode.set("A date before or after another field")
+        dialog._update_starting_value_controls()
+        dialog.offset_source.set("Effective Date")
+        dialog.offset_amount.set("30")
+        dialog.offset_unit.set("days")
+        dialog.offset_direction.set("after")
+        dialog.save()
+        root.update()
+
+        definition = next(
+            item for item in library.list_field_definitions()
+            if item["name"] == "Signing Deadline"
+        )
+        expected = {
+            "kind": "date_offset",
+            "source_field": "Effective Date",
+            "amount": 30,
+            "unit": "days",
+            "direction": "after",
+        }
+        assert saved[0]["starting_value_rule"] == expected
+        assert definition["starting_value_rule"] == expected
+
+        editing = FieldCreatorDialog(
+            root, library, on_saved=lambda *_: None, existing=definition
+        )
+        root.update()
+        assert editing.starting_mode.get() == "A date before or after another field"
+        assert editing.offset_source.get() == "Effective Date"
+        assert editing.offset_amount.get() == "30"
+        assert editing.offset_unit.get() == "days"
+        assert editing.offset_direction.get() == "after"
+    finally:
+        root.destroy()
+
+
+def test_field_creator_rejects_a_date_rule_for_a_non_date_field(tmp_path):
+    from component_editor.field_picker import FieldCreatorDialog
+
+    library = ComponentLibrary(tmp_path / "library.sqlite3")
+    root = _window_or_skip()
+    try:
+        from tkinter import messagebox
+        errors = []
+        original = messagebox.showerror
+        messagebox.showerror = lambda title, message, **_kwargs: errors.append(message)
+        try:
+            dialog = FieldCreatorDialog(root, library, on_saved=lambda *_: None)
+            dialog.name.set("Recipient Name")
+            dialog.starting_mode.set("Today's date")
+            dialog._update_starting_value_controls()
+            dialog.save()
+            assert errors and "only be starting values for date fields" in errors[0]
+            assert library.list_field_definitions() == []
+        finally:
+            messagebox.showerror = original
+    finally:
+        root.destroy()
