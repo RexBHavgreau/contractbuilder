@@ -798,3 +798,74 @@ def test_combined_address_field_covers_all_populated_address_details():
                   "Contact title", "Contact email", "Contact phone", "Website", "Publisher notes"]
     )
     assert missing == []
+
+
+def test_schema_v8_migrates_field_starting_value_rules_with_verified_backup(
+    tmp_path, monkeypatch
+):
+    path = tmp_path / "publisher_profiles.sqlite3"
+    migrations_v7 = {
+        2: profiles._migrate_components_and_versions,
+        3: profiles._migrate_assemblies_and_revisions,
+        4: profiles._migrate_field_definitions,
+        5: profiles._migrate_user_field_matches,
+        6: profiles._migrate_paragraph_styles,
+        7: profiles._migrate_publisher_details_and_parties,
+    }
+    monkeypatch.setattr(profiles, "SCHEMA_VERSION", 7)
+    monkeypatch.setattr(profiles, "_MIGRATIONS", migrations_v7)
+    legacy = profiles.PublisherProfileStore(path)
+    profile_id = legacy.save_profile(sample_profile())
+
+    # An existing field definition has no starting rule before schema v8.
+    with sqlite3.connect(path) as connection:
+        field_id = connection.execute(
+            "INSERT INTO field_definitions (name, name_key, default_format) "
+            "VALUES (?, ?, ?)",
+            ("Effective Date", "effective date", "date"),
+        ).lastrowid
+        assert connection.execute("PRAGMA user_version").fetchone() == (7,)
+        assert "starting_value_rule" not in {
+            row[1] for row in connection.execute("PRAGMA table_info(field_definitions)")
+        }
+
+    migrations_v8 = dict(migrations_v7)
+    migrations_v8[8] = profiles._migrate_field_starting_value_rules
+    monkeypatch.setattr(profiles, "SCHEMA_VERSION", 8)
+    monkeypatch.setattr(profiles, "_MIGRATIONS", migrations_v8)
+    upgraded = profiles.PublisherProfileStore(path)
+
+    assert profiles._table_exists(sqlite3.connect(path), "field_definitions")
+    assert upgraded.get_profile(profile_id)["publisher_name"] == "Éditions Exemple"
+    assert upgraded.field_starting_value_rules() == {}
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone() == (8,)
+        assert connection.execute(
+            "SELECT starting_value_rule FROM field_definitions WHERE id = ?",
+            (field_id,),
+        ).fetchone() == ("",)
+        assert "starting_value_rule" in {
+            row[1] for row in connection.execute("PRAGMA table_info(field_definitions)")
+        }
+
+    backup_path = pathlib.Path(str(path) + ".bak-7")
+    assert backup_path.is_file()
+    with sqlite3.connect(backup_path) as backup:
+        assert backup.execute("PRAGMA user_version").fetchone() == (7,)
+        assert "starting_value_rule" not in {
+            row[1] for row in backup.execute("PRAGMA table_info(field_definitions)")
+        }
+        assert backup.execute("SELECT COUNT(*) FROM field_definitions").fetchone() == (1,)
+        assert backup.execute("SELECT COUNT(*) FROM publishers").fetchone() == (1,)
+
+    # Simulate the preceding release opening and writing to the v8 database.
+    monkeypatch.setattr(profiles, "SCHEMA_VERSION", 7)
+    monkeypatch.setattr(profiles, "_MIGRATIONS", migrations_v7)
+    older = profiles.PublisherProfileStore(path)
+    older.save_profile(sample_profile("Older release publisher"))
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone() == (8,)
+        assert "starting_value_rule" in {
+            row[1] for row in connection.execute("PRAGMA table_info(field_definitions)")
+        }
+    assert len(older.list_profiles()) == 2
