@@ -411,6 +411,7 @@ def test_calculated_field_input_is_visible_editable_and_has_recalculate():
         form = ttk.Frame(root)
         form.pack(fill="both", expand=True)
         field = core.Field("Signing Deadline")
+        field.as_value = True
         field.formats.append("date")
         recalculated = []
         control = FieldInput(
