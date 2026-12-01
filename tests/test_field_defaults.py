@@ -153,3 +153,64 @@ def test_rule_json_round_trip_and_damaged_data_fallback():
     assert defaults.decode_rule(defaults.encode_rule(rule)) == rule
     assert defaults.decode_rule("{damaged") is None
     assert defaults.encode_rule(None) == ""
+
+
+
+def test_fill_in_form_recalculates_until_the_target_is_manually_edited():
+    from types import SimpleNamespace
+
+    from simple_app import WordTemplateFiller
+
+    rules = {
+        "signing deadline": offset(
+            "Effective Date", amount=1, unit="months", direction="after"
+        )
+    }
+
+    class Control:
+        def __init__(self, name, value="", rule=None):
+            self.field = SimpleNamespace(name=name)
+            self.value = value
+            self.starting_value_rule = rule
+            self.manually_edited = False
+            self.note = ""
+
+        def get(self):
+            return self.value
+
+        def set_calculated(self, value):
+            self.value = value
+
+        def show_starting_note(self, note):
+            self.note = note
+
+    source = Control("Effective Date")
+    target = Control("Signing Deadline", rule=rules["signing deadline"])
+    form = object.__new__(WordTemplateFiller)
+    form.inputs = [source, target]
+    form.publisher_store = SimpleNamespace(
+        field_starting_value_rules=lambda: rules
+    )
+    form.collect_values = lambda: {
+        control.field.name: control.get() for control in form.inputs
+    }
+
+    form._refresh_starting_values()
+    assert target.get() == ""
+    assert target.note == "Enter Effective Date first."
+
+    source.value = "January 31, 2025"
+    form._refresh_starting_values()
+    assert target.get() == "February 28, 2025"
+
+    # Once the user edits the result, later source edits leave it untouched.
+    target.value = "March 15, 2025"
+    target.manually_edited = True
+    source.value = "February 1, 2025"
+    form._refresh_starting_values()
+    assert target.get() == "March 15, 2025"
+
+    # The Recalculate action clears that override and applies the latest source.
+    form._recalculate_starting_value("Signing Deadline")
+    assert target.get() == "March 1, 2025"
+    assert target.manually_edited is False
