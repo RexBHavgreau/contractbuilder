@@ -2,7 +2,7 @@
 date: 2026-12-05
 task: T-049-C, T-049, T-058
 author: Claude
-pull_request: see the pull request that adds this file (bookkeeping only); the work itself is in https://github.com/RexBHavgreau/contractbuilder/pull/114 and https://github.com/RexBHavgreau/contractbuilder/pull/118
+pull_request: https://github.com/RexBHavgreau/contractbuilder/pull/120 (bookkeeping only); the work itself is in https://github.com/RexBHavgreau/contractbuilder/pull/114 and https://github.com/RexBHavgreau/contractbuilder/pull/118
 ci_run: 458 (PR #114)
 size: release 18,330,162 bytes; component-enabled 18,331,250 bytes; headroom 13,126,030 bytes (12.52 MiB), from run 458 on PR #114
 ---
