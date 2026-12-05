@@ -235,3 +235,12 @@ def test_save_assembly_revision_behaves_as_before_after_the_refactor(tmp_path):
         library.save_assembly_revision(assembly_id, "shell.docx", "b" * 64, [version_id])
     with pytest.raises(ValueError, match="Choose a Word document shell"):
         library.save_assembly_revision(assembly_id, "", "b" * 64, [version_id])
+
+
+def test_the_user_guide_explains_the_split_import():
+    guide = (pathlib.Path(__file__).resolve().parent.parent / "USER-GUIDE.txt").read_text(
+        encoding="utf-8"
+    )
+    assert "Split into components and an assembly" in guide
+    for words in ("Merge with next", "Split this piece", "uses existing", "nothing at all is saved"):
+        assert words in guide
