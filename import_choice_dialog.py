@@ -1,7 +1,8 @@
 """Ask how much of a Word document to import (T-064-C).
 
 The first choice goes on exactly as importing has always worked. "Split into
-components and an assembly" is offered only when that import exists (T-064-D).
+components and an assembly" is shown when the caller passes split_available;
+the Components window does since T-064-D (import_split_dialog.py).
 """
 from __future__ import annotations
 

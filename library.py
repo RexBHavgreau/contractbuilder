@@ -787,20 +787,13 @@ class ComponentLibrary:
         with self._connection() as connection:
             return [dict(row) for row in connection.execute(query).fetchall()]
 
-    def save_assembly_revision(
-        self,
-        assembly_id: int,
+    @staticmethod
+    def _normalize_revision(
         shell_path: str,
         shell_sha256: str,
         components: Sequence[int | Mapping[str, object]],
-        note: str = "",
-    ) -> dict:
-        """Save a finalized revision pinned to explicit component version IDs.
-
-        Each item in components is either a version ID or a mapping with
-        component_version_id and optional Boolean included. Sequence order
-        becomes the saved position. No revision uses a moving latest pointer.
-        """
+    ) -> tuple[str, str, list[tuple[int, bool]]]:
+        """Check a revision's shell and ordered component list before any write."""
         clean_path = str(shell_path or "").strip()
         if not clean_path:
             raise ValueError("Choose a Word document shell.")
@@ -836,7 +829,100 @@ class ComponentLibrary:
         if not any(included for _, included in normalized):
             raise ValueError("Include at least one component in the assembly.")
 
+        return clean_path, digest, normalized
+
+    @staticmethod
+    def _insert_revision(
+        connection: sqlite3.Connection,
+        assembly_id: int,
+        clean_path: str,
+        digest: str,
+        normalized: Sequence[tuple[int, bool]],
+        note: str = "",
+    ) -> int:
+        """Insert and finalize one revision inside the caller's transaction."""
         created = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        number = connection.execute(
+            "SELECT COALESCE(MAX(number), 0) + 1 "
+            "FROM assembly_versions WHERE assembly_id = ?",
+            (int(assembly_id),),
+        ).fetchone()[0]
+        cursor = connection.execute(
+            """
+            INSERT INTO assembly_versions
+                (assembly_id, number, shell_path, shell_sha256, created, note)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (
+                int(assembly_id),
+                int(number),
+                clean_path,
+                digest.lower(),
+                created,
+                str(note or "").strip(),
+            ),
+        )
+        revision_id = int(cursor.lastrowid)
+
+        for position, (version_id, included) in enumerate(normalized):
+            connection.execute(
+                """
+                INSERT INTO assembly_components
+                    (assembly_version_id, component_version_id, position, included)
+                VALUES (?, ?, ?, ?)
+                """,
+                (revision_id, version_id, position, int(included)),
+            )
+
+        connection.execute(
+            "UPDATE assembly_versions SET finalized = 1 WHERE id = ?",
+            (revision_id,),
+        )
+        return revision_id
+
+    @staticmethod
+    def _check_versions_active(
+        connection: sqlite3.Connection, normalized: Sequence[tuple[int, bool]]
+    ) -> None:
+        """Refuse a revision that names a missing version or an archived component."""
+        for version_id, _included in normalized:
+            component = connection.execute(
+                """
+                SELECT components.status
+                FROM component_versions
+                JOIN components
+                  ON components.id = component_versions.component_id
+                WHERE component_versions.id = ?
+                """,
+                (version_id,),
+            ).fetchone()
+            if component is None:
+                raise ValueError(
+                    f"Component version {version_id} no longer exists."
+                )
+            if component["status"] != "active":
+                raise ValueError(
+                    f"Restore the archived component for version {version_id} "
+                    "before adding it to a new assembly revision."
+                )
+
+    def save_assembly_revision(
+        self,
+        assembly_id: int,
+        shell_path: str,
+        shell_sha256: str,
+        components: Sequence[int | Mapping[str, object]],
+        note: str = "",
+    ) -> dict:
+        """Save a finalized revision pinned to explicit component version IDs.
+
+        Each item in components is either a version ID or a mapping with
+        component_version_id and optional Boolean included. Sequence order
+        becomes the saved position. No revision uses a moving latest pointer.
+        """
+        clean_path, digest, normalized = self._normalize_revision(
+            shell_path, shell_sha256, components
+        )
         with self._connection() as connection:
             connection.execute("BEGIN IMMEDIATE")
             assembly = connection.execute(
@@ -848,68 +934,152 @@ class ComponentLibrary:
             if assembly["status"] != "active":
                 raise ValueError("Restore the archived assembly before saving a revision.")
 
-            for version_id, _included in normalized:
-                component = connection.execute(
-                    """
-                    SELECT components.status
-                    FROM component_versions
-                    JOIN components
-                      ON components.id = component_versions.component_id
-                    WHERE component_versions.id = ?
-                    """,
-                    (version_id,),
-                ).fetchone()
-                if component is None:
-                    raise ValueError(
-                        f"Component version {version_id} no longer exists."
-                    )
-                if component["status"] != "active":
-                    raise ValueError(
-                        f"Restore the archived component for version {version_id} "
-                        "before adding it to a new assembly revision."
-                    )
+            self._check_versions_active(connection, normalized)
 
-            number = connection.execute(
-                "SELECT COALESCE(MAX(number), 0) + 1 "
-                "FROM assembly_versions WHERE assembly_id = ?",
-                (int(assembly_id),),
-            ).fetchone()[0]
-            cursor = connection.execute(
-                """
-                INSERT INTO assembly_versions
-                    (assembly_id, number, shell_path, shell_sha256, created, note)
-                VALUES (?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    int(assembly_id),
-                    int(number),
-                    clean_path,
-                    digest.lower(),
-                    created,
-                    str(note or "").strip(),
-                ),
-            )
-            revision_id = int(cursor.lastrowid)
-
-            for position, (version_id, included) in enumerate(normalized):
-                connection.execute(
-                    """
-                    INSERT INTO assembly_components
-                        (assembly_version_id, component_version_id, position, included)
-                    VALUES (?, ?, ?, ?)
-                    """,
-                    (revision_id, version_id, position, int(included)),
-                )
-
-            connection.execute(
-                "UPDATE assembly_versions SET finalized = 1 WHERE id = ?",
-                (revision_id,),
+            revision_id = self._insert_revision(
+                connection, assembly_id, clean_path, digest, normalized, note
             )
 
         revision = self.get_assembly_revision(revision_id)
         if revision is None:
             raise sqlite3.DatabaseError("The saved assembly revision could not be read back.")
         return revision
+
+    def find_identical_component(
+        self, markdown: str, paragraph_styles_list: Sequence[str] = ()
+    ) -> dict | None:
+        """An active component whose latest wording and styles are exactly these.
+
+        Returns ``{"component_id", "name", "version_id", "number"}`` or None. Used
+        by the whole-document import so that a section already in the library can
+        be reused instead of saved twice (T-064-D).
+        """
+        wanted_styles = paragraph_styles.dump(paragraph_styles_list)
+        with self._connection() as connection:
+            styled = _has_style_column(connection)
+            rows = connection.execute(
+                "SELECT components.id AS component_id, components.name AS name, "
+                "component_versions.id AS version_id, component_versions.number AS number"
+                + (", component_versions.paragraph_styles AS styles" if styled else "")
+                + """
+                FROM component_versions
+                JOIN components ON components.id = component_versions.component_id
+                WHERE components.status = 'active'
+                  AND component_versions.markdown = ?
+                  AND component_versions.number = (
+                      SELECT MAX(latest.number) FROM component_versions AS latest
+                      WHERE latest.component_id = components.id
+                  )
+                ORDER BY components.id
+                """,
+                (str(markdown),),
+            ).fetchall()
+        for row in rows:
+            stored = row["styles"] if styled else paragraph_styles.dump(())
+            if paragraph_styles.dump(paragraph_styles.load(stored)) == wanted_styles:
+                return {
+                    "component_id": int(row["component_id"]),
+                    "name": row["name"],
+                    "version_id": int(row["version_id"]),
+                    "number": int(row["number"]),
+                }
+        return None
+
+    def create_components_and_assembly(
+        self,
+        assembly_name: str,
+        shell_path: str,
+        shell_sha256: str,
+        pieces: Sequence[Mapping[str, object]],
+        note: str = "",
+    ) -> dict:
+        """Save new components and an assembly revision that uses them, all or nothing.
+
+        Each piece is a mapping, in assembly order, with ``name``, ``markdown``,
+        optional ``paragraph_styles`` and optional Boolean ``included`` (default
+        True). A piece with ``use_version_id`` reuses that existing component
+        version instead of creating a component. Every new component gets
+        version 1, the assembly gets revision 1 pinned to those versions, and if
+        any step fails the database is left exactly as it was (T-064-D).
+
+        Returns ``{"assembly_id", "revision", "created_component_ids",
+        "reused_version_ids"}``.
+        """
+        clean_name = str(assembly_name or "").strip()
+        if not clean_name:
+            raise ValueError("Enter a name for the assembly.")
+        if isinstance(pieces, (str, bytes)) or not isinstance(pieces, Sequence):
+            raise TypeError("The pieces must be an ordered sequence.")
+        if not pieces:
+            raise ValueError("There is nothing to save.")
+        prepared = []
+        for position, piece in enumerate(pieces, start=1):
+            if not isinstance(piece, Mapping):
+                raise TypeError("Each piece must be a mapping.")
+            included = piece.get("included", True)
+            if not isinstance(included, bool):
+                raise TypeError("Each piece's included value must be Boolean.")
+            reuse = piece.get("use_version_id")
+            if reuse is not None:
+                prepared.append((None, None, (), int(reuse), included))
+                continue
+            name = str(piece.get("name") or "").strip()
+            if not name:
+                raise ValueError(f"Piece {position} has no name. Give it one before saving.")
+            markdown = piece.get("markdown", "")
+            if not isinstance(markdown, str):
+                raise TypeError("Component wording must be text.")
+            styles = tuple(piece.get("paragraph_styles") or ())
+            prepared.append((name, markdown, styles, None, included))
+        # Validate the shell and the inclusion rule before any write; version IDs
+        # are placeholders here and are checked again once the components exist.
+        clean_path, digest, _ = self._normalize_revision(
+            shell_path, shell_sha256,
+            [{"component_version_id": 1, "included": item[4]} for item in prepared],
+        )
+
+        created_ids: list[int] = []
+        reused: list[int] = []
+        normalized: list[tuple[int, bool]] = []
+        created = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        with self._connection() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            for name, markdown, styles, reuse, included in prepared:
+                if reuse is not None:
+                    reused.append(reuse)
+                    normalized.append((reuse, included))
+                    continue
+                cursor = connection.execute(
+                    "INSERT INTO components (name, description, category, tags, status) "
+                    "VALUES (?, '', '', ?, 'active')",
+                    (name, _tags_json(None)),
+                )
+                component_id = int(cursor.lastrowid)
+                version = self._insert_version(
+                    connection, component_id, markdown, "Imported from Word", styles
+                )
+                created_ids.append(component_id)
+                normalized.append((int(version["id"]), included))
+            self._check_versions_active(connection, normalized)
+            cursor = connection.execute(
+                "INSERT INTO assemblies (name, description, status, created) "
+                "VALUES (?, '', 'active', ?)",
+                (clean_name, created),
+            )
+            assembly_id = int(cursor.lastrowid)
+            revision_id = self._insert_revision(
+                connection, assembly_id, clean_path, digest, normalized, note
+            )
+
+        revision = self.get_assembly_revision(revision_id)
+        if revision is None:
+            raise sqlite3.DatabaseError("The saved assembly revision could not be read back.")
+        return {
+            "assembly_id": assembly_id,
+            "revision": revision,
+            "created_component_ids": created_ids,
+            "reused_version_ids": reused,
+        }
 
     def get_assembly_revision(self, revision_id: int) -> dict | None:
         """Read a saved revision with its exact component versions in order."""

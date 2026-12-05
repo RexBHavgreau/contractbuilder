@@ -256,11 +256,17 @@ class WordingActionsMixin:
         )
         if not path:
             return
-        mode = import_choice_dialog.ask_import_mode(self.window, Path(path).name)
+        mode = import_choice_dialog.ask_import_mode(
+            self.window, Path(path).name, split_available=True
+        )
         if mode == import_choice_dialog.WHOLE:
             _package.ImportReviewDialog(self, path)
         elif mode == import_choice_dialog.PART:
             self._import_part_of(path)
+        elif mode == import_choice_dialog.SPLIT:
+            import import_split_dialog
+
+            import_split_dialog.open_split_import(self, path)
 
     def _import_part_of(self, path):
         """Read the file, let the user tick the blocks they want, then review them."""
