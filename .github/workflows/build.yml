@@ -102,7 +102,8 @@ jobs:
           # repository is public). Kept as a secret so the list stays private;
           # tests/test_no_private_details.py reads it and skips without it.
           BLOCKED_TERMS: ${{ secrets.BLOCKED_TERMS }}
-        run: python -m pytest -q tests
+        # Under a virtual display, so the window tests run instead of skipping.
+        run: xvfb-run -a python -m pytest -q tests
 
       - name: Warn about open tasks that share a file
         # Warning only (T-055): claimed tasks that overlap show here and the run stays green.
