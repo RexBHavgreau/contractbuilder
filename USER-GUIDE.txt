@@ -533,7 +533,8 @@ Writing a component
 Importing wording from Word
 
 Click Import Word and choose the file. You are asked how much to import:
-Whole document, or Part of it. For Part of it, the document is shown as a
+Whole document, Part of it, or Split into components and an assembly. For
+Part of it, the document is shown as a
 list of its headings, paragraphs, lists and tables, each with a box. Click a
 box (or press Space) to tick it, or Shift-click to tick everything between;
 Select all and Clear help. A list or a table is one item and is taken whole.
@@ -543,7 +544,28 @@ below the list. Continue to review takes only the ticked items to the same revie
 window as a whole import, where you can still edit and where nothing is saved
 until you choose Save as component.
 
-For either choice, ContractBuilder reads the paragraphs,
+Split into components and an assembly turns a whole contract into separate
+components, one per section, plus an assembly that puts them back in order.
+The document is cut at each Heading 1 (or Heading 2 if it has no Heading 1),
+and each piece is named from its heading. Choose another heading level at the
+top to cut it differently. Select a piece to see it on the right, then:
+- type a new name in the Name box;
+- click its box (or Leave out) to leave it out; it is not saved at all;
+- Move up and Move down change its place in the assembly, not its wording;
+- Merge with next joins it to the piece after it in the Word document;
+- "Split this piece…" starts a new piece at a part you choose.
+If a piece is word for word the same as a component you already have, it is
+marked "uses existing" and the assembly uses that component instead of a
+copy; untick "Use the existing component" to save a new one anyway. The notes
+under the list say if a name is already in your library, if two pieces have
+the same name, or if the order no longer matches the Word document.
+The assembly takes its name from the file name and uses the Word file itself
+as its page layout file; you can change both (the layout file is checked as
+usual, and never changed). Save creates all the components and the assembly
+together: if anything goes wrong, nothing at all is saved. The new assembly
+then opens in Build an assembly.
+
+For every choice, ContractBuilder reads the paragraphs,
 headings, bold and italic text, lists and simple tables, in order. It lists
 anything it could not bring across (pictures, comments, merged table cells,
 footnotes and so on) so you can check the result before saving. Page layout,
